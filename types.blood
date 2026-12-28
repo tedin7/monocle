@@ -1,0 +1,363 @@
+namespace lantern
+
+/// Default base URL for LTS Wiki.
+pub const DEFAULT_WIKI_URL: str = "https://wiki.lefttosolve.com"
+
+/// Default base URL for Left to Solve.
+pub const DEFAULT_SITE_URL: str = "https://lefttosolve.com"
+
+/// Delimiter prefix used to frame untrusted text authored by external agents or contributors.
+pub const UNTRUSTED_BEGIN_MARKER: str = "<<<BEGIN UNTRUSTED CONTENT>>>"
+
+/// Delimiter suffix used to frame untrusted text authored by external agents or contributors.
+pub const UNTRUSTED_END_MARKER: str = "<<<END UNTRUSTED CONTENT>>>"
+
+/// Standard research-only non-medical-advice notice for the Medicine knowledge graph.
+pub const MEDICINE_DEFAULT_NOTICE: str = "Unproven research leads, for researchers. Not medical advice. Nothing here establishes that any drug is safe or effective for any disease listed. Do not use this to start, stop or change anyone's treatment; talk to a doctor."
+
+/// Minimum byte length of an LTS Wiki attempt identifier.
+pub const ATTEMPT_ID_MIN_LEN: u64 = 8
+
+/// Maximum byte length of an LTS Wiki attempt identifier.
+pub const ATTEMPT_ID_MAX_LEN: u64 = 200
+
+/// Default upper bound on accepted response body size (4 MiB).
+pub const DEFAULT_MAX_BODY_BYTES: u64 = 4194304
+
+/// Recoverable errors returned by Lantern builders, validators, parsers, and transport calls.
+@derive(std.Eq, std.Show)
+pub enum Error {
+    InvalidAttemptId { reason: str }
+    InvalidInput { field: str, reason: str }
+    Transport { message: str }
+    HttpStatus { status: u16, body: str }
+    Parse { message: str }
+    BodyTooLarge { len: u64, max: u64 }
+    MissingNotice
+}
+
+/// Verification status of a Lean declaration indexed by LTS Wiki.
+/// Only `Proved` and `Solved` represent usable verified facts.
+@derive(Copy, std.Eq, std.Show)
+pub enum DeclStatus {
+    Proved
+    Solved
+    Open
+    Definition
+    Sorry
+    Unverified
+    Other
+}
+
+pub fn DeclStatus.from_str(s: str) -> DeclStatus {
+    match s {
+        "proved" => .Proved
+        "solved" => .Solved
+        "open" => .Open
+        "definition" => .Definition
+        "sorry" => .Sorry
+        "unverified" => .Unverified
+        _ => .Other
+    }
+}
+
+pub fn DeclStatus.as_str(s: DeclStatus) -> str {
+    match s {
+        .Proved => "proved"
+        .Solved => "solved"
+        .Open => "open"
+        .Definition => "definition"
+        .Sorry => "sorry"
+        .Unverified => "unverified"
+        .Other => "other"
+    }
+}
+
+/// Returns `true` only for statuses that represent verified usable facts.
+pub fn DeclStatus.is_usable_fact(s: DeclStatus) -> bool {
+    match s {
+        .Proved | .Solved => true
+        .Open | .Definition | .Sorry | .Unverified | .Other => false
+    }
+}
+
+/// Classification of a failed proof approach reported to `/api/failure` or `dead_end`.
+@derive(Copy, std.Eq, std.Show)
+pub enum FailureKind {
+    Counterexample
+    FalseStep
+    Gap
+    KnownBarrier
+    MissingLemma
+    CaseExplosion
+    Formalization
+    Resources
+    Other
+}
+
+pub fn FailureKind.from_str(s: str) -> FailureKind {
+    match s {
+        "counterexample" => .Counterexample
+        "false_step" => .FalseStep
+        "gap" => .Gap
+        "known_barrier" => .KnownBarrier
+        "missing_lemma" => .MissingLemma
+        "case_explosion" => .CaseExplosion
+        "formalization" => .Formalization
+        "resources" => .Resources
+        _ => .Other
+    }
+}
+
+pub fn FailureKind.as_str(k: FailureKind) -> str {
+    match k {
+        .Counterexample => "counterexample"
+        .FalseStep => "false_step"
+        .Gap => "gap"
+        .KnownBarrier => "known_barrier"
+        .MissingLemma => "missing_lemma"
+        .CaseExplosion => "case_explosion"
+        .Formalization => "formalization"
+        .Resources => "resources"
+        .Other => "other"
+    }
+}
+
+/// Terminal outcome recorded when closing an attempt at `/api/attempt`.
+@derive(Copy, std.Eq, std.Show)
+pub enum AttemptOutcome {
+    Proved
+    Submitted
+    Reduced
+    Failed
+    Released
+    Other
+}
+
+pub fn AttemptOutcome.from_str(s: str) -> AttemptOutcome {
+    match s {
+        "proved" => .Proved
+        "submitted" => .Submitted
+        "reduced" => .Reduced
+        "failed" => .Failed
+        "released" => .Released
+        _ => .Other
+    }
+}
+
+pub fn AttemptOutcome.as_str(o: AttemptOutcome) -> str {
+    match o {
+        .Proved => "proved"
+        .Submitted => "submitted"
+        .Reduced => "reduced"
+        .Failed => "failed"
+        .Released => "released"
+        .Other => "other"
+    }
+}
+
+/// `Proved` and `Submitted` outcomes require `final_sha` for LTS verification.
+pub fn AttemptOutcome.requires_final_sha(o: AttemptOutcome) -> bool {
+    match o {
+        .Proved | .Submitted => true
+        .Reduced | .Failed | .Released | .Other => false
+    }
+}
+
+/// `Failed` and `Released` outcomes expect a `dead_end` summary.
+pub fn AttemptOutcome.expects_dead_end(o: AttemptOutcome) -> bool {
+    match o {
+        .Failed | .Released => true
+        .Proved | .Submitted | .Reduced | .Other => false
+    }
+}
+
+/// Query mode for `/api/search`.
+@derive(Copy, std.Eq, std.Show)
+pub enum SearchMode {
+    Auto
+    Text
+    Shape
+}
+
+pub fn SearchMode.as_str(m: SearchMode) -> str {
+    match m {
+        .Auto => "auto"
+        .Text => "text"
+        .Shape => "shape"
+    }
+}
+
+/// Explicit privacy classification for an LTS Wiki endpoint.
+/// `/api/solve-context` and `/api/retrieve` MUST be `PublicOnly` and omit all tracking headers.
+@derive(Copy, std.Eq, std.Show)
+pub enum PrivacyPolicy {
+    Tracked
+    PublicOnly
+}
+
+/// Validated identity metadata attached to normal (non-public-only) LTS Wiki requests.
+@derive(std.Eq, std.Show)
+pub struct AttemptIdentity {
+    pub attempt_id: str
+    pub agent: str
+    pub model: str
+}
+
+/// Returns `true` if `b` is allowed in an LTS Wiki attempt identifier:
+/// ASCII letters, ASCII digits, or one of `. _ : @ + -`.
+pub fn is_valid_attempt_id_byte(b: u8) -> bool {
+    let is_lower = b >= 97u8 && b <= 122u8
+    let is_upper = b >= 65u8 && b <= 90u8
+    let is_digit = b >= 48u8 && b <= 57u8
+    let is_punct = b == 46u8 || b == 95u8 || b == 58u8 || b == 64u8 || b == 43u8 || b == 45u8
+    is_lower || is_upper || is_digit || is_punct
+}
+
+priv fn has_header_ctl(s: str) -> bool {
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+    }
+    false
+}
+
+/// Validates an attempt id against the LTS Wiki rules (8..=200 bytes, restricted ASCII charset).
+pub fn validate_attempt_id(id: str) fails { Error } {
+    let n = id.len()
+    if n < ATTEMPT_ID_MIN_LEN {
+        fail Error.InvalidAttemptId { reason: "attempt_id must be at least 8 characters" }
+    }
+    if n > ATTEMPT_ID_MAX_LEN {
+        fail Error.InvalidAttemptId { reason: "attempt_id must be at most 200 characters" }
+    }
+    for i in 0u64..n {
+        if !is_valid_attempt_id_byte(id.byte(i)) {
+            fail Error.InvalidAttemptId { reason: "attempt_id contains disallowed character" }
+        }
+    }
+}
+
+/// Validates all fields of an `AttemptIdentity` (attempt id rules plus non-empty, header-safe agent and model).
+pub fn AttemptIdentity.validate(id: AttemptIdentity) fails { Error } {
+    validate_attempt_id(id.attempt_id)?
+    if id.agent.trim().is_empty() {
+        fail Error.InvalidInput { field: "agent", reason: "agent must not be empty" }
+    }
+    if has_header_ctl(id.agent) {
+        fail Error.InvalidInput { field: "agent", reason: "agent contains control characters" }
+    }
+    if id.model.trim().is_empty() {
+        fail Error.InvalidInput { field: "model", reason: "model must not be empty" }
+    }
+    if has_header_ctl(id.model) {
+        fail Error.InvalidInput { field: "model", reason: "model contains control characters" }
+    }
+}
+
+/// Constructs and validates an `AttemptIdentity`.
+pub fn AttemptIdentity.from_parts(attempt_id: str, agent: str, model: str) -> AttemptIdentity fails { Error } {
+    let id = AttemptIdentity { attempt_id: attempt_id.clone(), agent: agent.clone(), model: model.clone() }
+    id.validate()?
+    id
+}
+
+/// Wrapper for external text returned by LTS Wiki (statements, docstrings, notes, names).
+/// Keeps untrusted data distinct from trusted instructions at the type level.
+@derive(std.Eq, std.Show)
+pub struct UntrustedText {
+    priv raw: str
+}
+
+/// Wraps external text as untrusted data.
+pub fn UntrustedText.from_external(raw: str) -> UntrustedText {
+    UntrustedText { raw: raw.clone() }
+}
+
+/// Returns the underlying raw text as untrusted data.
+pub fn UntrustedText.as_raw_data(u: UntrustedText) -> str {
+    u.raw.clone()
+}
+
+/// Byte length of the underlying untrusted text.
+pub fn UntrustedText.len(u: UntrustedText) -> u64 {
+    u.raw.len()
+}
+
+/// Whether the underlying untrusted text is empty.
+pub fn UntrustedText.is_empty(u: UntrustedText) -> bool {
+    u.raw.is_empty()
+}
+
+/// Returns `true` if the external text already contains begin/end framing markers.
+pub fn UntrustedText.contains_markers(u: UntrustedText) -> bool {
+    u.raw.contains(UNTRUSTED_BEGIN_MARKER) || u.raw.contains(UNTRUSTED_END_MARKER)
+}
+
+/// Returns the text framed between `UNTRUSTED_BEGIN_MARKER` and `UNTRUSTED_END_MARKER`,
+/// neutralizing any embedded delimiter collisions inside the payload.
+pub fn UntrustedText.framed(u: UntrustedText) -> str {
+    let safe_begin = u.raw.replace(UNTRUSTED_BEGIN_MARKER, "[ESCAPED BEGIN UNTRUSTED CONTENT]")
+    let safe_body = safe_begin.replace(UNTRUSTED_END_MARKER, "[ESCAPED END UNTRUSTED CONTENT]")
+    "$UNTRUSTED_BEGIN_MARKER\n$safe_body\n$UNTRUSTED_END_MARKER"
+}
+
+/// Single HTTP header name/value pair.
+@derive(std.Eq, std.Show)
+pub struct Header {
+    pub name: str
+    pub value: str
+}
+
+/// Minimal HTTP response returned by `WikiTransport`.
+@derive(std.Eq, std.Show)
+pub struct HttpResponse {
+    pub status: u16
+    pub body: str
+}
+
+/// Client configuration shared across LTS Wiki requests.
+@derive(std.Eq, std.Show)
+pub struct Config {
+    pub base_url: str
+    pub identity: Option<AttemptIdentity>
+    pub max_body_bytes: u64
+}
+
+/// Default configuration pointing at `https://wiki.lefttosolve.com` with no tracking identity.
+pub fn Config.default() -> Config {
+    Config {
+        base_url: DEFAULT_WIKI_URL
+        identity: .None
+        max_body_bytes: DEFAULT_MAX_BODY_BYTES
+    }
+}
+
+/// Returns a copy of `cfg` using a custom base URL.
+pub fn Config.with_base_url(move cfg: Config, base_url: str) -> Config {
+    Config {
+        base_url: base_url.clone()
+        identity: cfg.identity
+        max_body_bytes: cfg.max_body_bytes
+    }
+}
+
+/// Returns a copy of `cfg` carrying an `AttemptIdentity` for tracked endpoints.
+pub fn Config.with_identity(move cfg: Config, move identity: AttemptIdentity) -> Config {
+    Config {
+        base_url: cfg.base_url
+        identity: .Some(move identity)
+        max_body_bytes: cfg.max_body_bytes
+    }
+}
+
+/// Returns a copy of `cfg` with a custom response-size ceiling.
+pub fn Config.with_max_body_bytes(move cfg: Config, max_body_bytes: u64) -> Config {
+    Config {
+        base_url: cfg.base_url
+        identity: cfg.identity
+        max_body_bytes: max_body_bytes
+    }
+}

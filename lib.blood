@@ -1,0 +1,13 @@
+namespace lantern
+
+// Pure-Blood client and protocol library for Left to Solve (`lefttosolve.com`)
+// and LTS Wiki (`wiki.lefttosolve.com`).
+//
+// Built with `caps: []` and zero FFI: network I/O is injected through the
+// `WikiTransport` service, and `WikiTransport.Fake` provides deterministic
+// offline testing out of the box.
+
+/// Convenience helper to create a default `Config` targeting `https://wiki.lefttosolve.com`.
+pub fn default_config() -> Config {
+    Config.default()
+}

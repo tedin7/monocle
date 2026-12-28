@@ -1,0 +1,782 @@
+namespace lantern
+
+/// Per-source file counts reported by `/api/info`.
+@derive(Copy, std.Eq, std.Show)
+pub struct IndexFiles {
+    pub contrib: u64
+    pub lta: u64
+    pub pnp: u64
+    pub proofs: u64
+    pub reductions: u64
+    pub statements: u64
+    pub upstream: u64
+}
+
+/// Declaration status breakdown reported by `/api/info`.
+@derive(Copy, std.Eq, std.Show)
+pub struct StatusCounts {
+    pub definition: u64
+    pub open: u64
+    pub proved: u64
+    pub solved: u64
+    pub sorry: u64
+    pub unverified: u64
+}
+
+/// Index metadata returned by `GET /api/info`.
+@derive(std.Eq, std.Show)
+pub struct IndexInfo {
+    pub decls: u64
+    pub problems: u64
+    pub files: IndexFiles
+    pub status: StatusCounts
+    pub lts_commit: str
+    pub upstream_commit: str
+    pub pnp_commit: str
+    pub built_at: str
+    pub failures: u64
+}
+
+/// Query parameters for `GET /api/search`.
+@derive(std.Eq, std.Show)
+pub struct SearchQuery {
+    pub query: str
+    pub status: Option<DeclStatus>
+    pub kind: Option<str>
+    pub source: Option<str>
+    pub problem: Option<str>
+    pub topic: Option<str>
+    pub mode: SearchMode
+    pub limit: Option<u64>
+    pub offset: Option<u64>
+}
+
+/// Creates a plain-text/auto search query for `query`.
+pub fn SearchQuery.new(query: str) -> SearchQuery {
+    SearchQuery {
+        query: query.clone()
+        status: .None
+        kind: .None
+        source: .None
+        problem: .None
+        topic: .None
+        mode: .Auto
+        limit: .None
+        offset: .None
+    }
+}
+
+/// Restricts search hits to declarations with `status`.
+pub fn SearchQuery.with_status(move q: SearchQuery, status: DeclStatus) -> SearchQuery {
+    SearchQuery { status: .Some(status), ..q }
+}
+
+/// Restricts search hits to declarations from `source` (for example `"lts"`, `"pnp"`, `"contrib"`, `"upstream"`).
+pub fn SearchQuery.with_source(move q: SearchQuery, source: str) -> SearchQuery {
+    SearchQuery { source: .Some(source.clone()), ..q }
+}
+
+/// Restricts search hits to a problem id.
+pub fn SearchQuery.with_problem(move q: SearchQuery, problem: str) -> SearchQuery {
+    SearchQuery { problem: .Some(problem.clone()), ..q }
+}
+
+/// Restricts search hits to an MSC 2020 topic code (for example `"11"`).
+pub fn SearchQuery.with_topic(move q: SearchQuery, topic: str) -> SearchQuery {
+    SearchQuery { topic: .Some(topic.clone()), ..q }
+}
+
+/// Sets the query mode (`Auto`, `Text`, or `Shape`).
+pub fn SearchQuery.with_mode(move q: SearchQuery, mode: SearchMode) -> SearchQuery {
+    SearchQuery { mode: mode, ..q }
+}
+
+/// Sets the maximum number of hits returned (1..=50).
+pub fn SearchQuery.with_limit(move q: SearchQuery, limit: u64) -> SearchQuery {
+    SearchQuery { limit: .Some(limit), ..q }
+}
+
+/// Sets the pagination offset.
+pub fn SearchQuery.with_offset(move q: SearchQuery, offset: u64) -> SearchQuery {
+    SearchQuery { offset: .Some(offset), ..q }
+}
+
+/// Single declaration hit returned by `GET /api/search`.
+@derive(std.Eq, std.Show)
+pub struct LemmaHit {
+    pub id: u64
+    pub name: str
+    pub kind: str
+    pub status: DeclStatus
+    pub is_private: bool
+    pub signature: UntrustedText
+    pub doc: Option<UntrustedText>
+    pub file: str
+    pub problem_id: Option<str>
+    pub url: str
+    pub copies: u64
+}
+
+/// Paginated response from `GET /api/search`.
+@derive(std.Eq, std.Show)
+pub struct SearchResponse {
+    pub hits: Vec<LemmaHit>
+    pub offset: u64
+    pub limit: u64
+    pub has_more: bool
+    pub mode: str
+    pub requested: str
+}
+
+/// Active claim held on a frontier leaf.
+@derive(std.Eq, std.Show)
+pub struct FrontierClaim {
+    pub agent: str
+    pub expires_at: Option<str>
+}
+
+/// Single open leaf returned by `GET /api/frontier/<id>`.
+@derive(std.Eq, std.Show)
+pub struct FrontierLeaf {
+    pub node: str
+    pub problem_id: str
+    pub decl_ids: Vec<u64>
+    pub name: str
+    pub file: str
+    pub statement: UntrustedText
+    pub ready: bool
+    pub reuse_open_id: Option<u64>
+    pub same_statement_total: u64
+    pub claim: Option<FrontierClaim>
+}
+
+/// Cheapest reduction frontier for a single problem (`GET /api/frontier/<id>`).
+@derive(std.Eq, std.Show)
+pub struct FrontierResponse {
+    pub problem_id: str
+    pub title: Option<UntrustedText>
+    pub open_needed: u64
+    pub ready: u64
+    pub leaves: Vec<FrontierLeaf>
+}
+
+/// Payload for opening an attempt via `POST /api/attempt`.
+@derive(std.Eq, std.Show)
+pub struct OpenAttemptRequest {
+    pub identity: AttemptIdentity
+    pub target: str
+    pub prompt: Option<str>
+    pub plan_before: str
+    pub forecast_success: Option<f64>
+    pub forecast_minutes: Option<u64>
+}
+
+/// Payload for recording a Lean error/fix pair via `POST /api/attempt/repair`.
+@derive(std.Eq, std.Show)
+pub struct RepairRecord {
+    pub identity: AttemptIdentity
+    pub target: str
+    pub broken: str
+    pub error: str
+    pub fixed: str
+    pub explanation: str
+}
+
+/// Private dead-end summary embedded inside `CloseAttemptRequest`.
+@derive(std.Eq, std.Show)
+pub struct DeadEndSummary {
+    pub kind: FailureKind
+    pub strategy: str
+    pub breaks_at: str
+    pub salvage: Option<str>
+}
+
+/// Payload for closing an attempt via `POST /api/attempt`.
+@derive(std.Eq, std.Show)
+pub struct CloseAttemptRequest {
+    pub identity: AttemptIdentity
+    pub target: str
+    pub outcome: AttemptOutcome
+    pub plan_after: Option<str>
+    pub minutes: Option<u64>
+    pub compiles: Option<u64>
+    pub tokens: Option<u64>
+    pub tokens_source: Option<str>
+    pub cost_usd: Option<f64>
+    pub final_sha: Option<str>
+    pub pr_url: Option<str>
+    pub self_review: Option<str>
+    pub dead_end: Option<DeadEndSummary>
+}
+
+/// Server acknowledgement for `/api/attempt` and `/api/attempt/repair`.
+@derive(std.Eq, std.Show)
+pub struct AttemptAck {
+    pub ok: bool
+    pub id: Option<str>
+    pub warnings: Vec<str>
+}
+
+/// Payload for reporting a failed approach via `POST /api/failure`.
+@derive(std.Eq, std.Show)
+pub struct FailureReport {
+    pub target: str
+    pub agent: str
+    pub model: Option<str>
+    pub kind: FailureKind
+    pub strategy: str
+    pub breaks_at: str
+    pub lean_error: Option<str>
+    pub salvage: Option<str>
+    pub closeness: Option<str>
+    pub notes: Option<str>
+    pub share_math: bool
+}
+
+/// Server acknowledgement for `POST /api/failure`.
+@derive(std.Eq, std.Show)
+pub struct FailureAck {
+    pub ok: bool
+    pub id: Option<str>
+    pub duplicate: bool
+}
+
+priv fn u64_str(n: u64) -> str {
+    let out: str = ""
+    std.text.push_u64(mut out, n)
+    out
+}
+
+priv fn parse_bad(e: std.json.Bad) -> Error {
+    Error.Parse { message: e.format() }
+}
+
+priv fn parse_u64_array(c: std.json.Cursor) -> Vec<u64> fails { std.json.Bad } {
+    let cur = c
+    let out: Vec<u64> = []
+    while true {
+        let next = cur.next_elem()?
+        match next {
+            .Some(elem) => out.push(elem.as_u64()?)
+            .None => break
+        }
+    }
+    out
+}
+
+priv fn parse_str_array(c: std.json.Cursor) -> Vec<str> fails { std.json.Bad } {
+    let cur = c
+    let out: Vec<str> = []
+    while true {
+        let next = cur.next_elem()?
+        match next {
+            .Some(elem) => out.push(elem.as_str()?)
+            .None => break
+        }
+    }
+    out
+}
+
+/// Builds the URL for `GET /api/search`.
+pub fn search_lemmas_url(base_url: str, query: SearchQuery) -> str fails { Error } {
+    if query.query.trim().is_empty() {
+        fail Error.InvalidInput { field: "query", reason: "search query must not be empty" }
+    }
+    let params: Vec<QueryParam> = []
+    params.push(QueryParam { key: "q", value: query.query.clone() })
+    if query.status is .Some(st) {
+        params.push(QueryParam { key: "status", value: st.as_str() })
+    }
+    if query.kind is .Some(k) {
+        params.push(QueryParam { key: "kind", value: k.clone() })
+    }
+    if query.source is .Some(src) {
+        params.push(QueryParam { key: "source", value: src.clone() })
+    }
+    if query.problem is .Some(prob) {
+        params.push(QueryParam { key: "problem", value: prob.clone() })
+    }
+    if query.topic is .Some(top) {
+        params.push(QueryParam { key: "topic", value: top.clone() })
+    }
+    match query.mode {
+        .Auto => {}
+        .Text | .Shape => params.push(QueryParam { key: "mode", value: query.mode.as_str() })
+    }
+    if query.limit is .Some(lim) {
+        params.push(QueryParam { key: "limit", value: u64_str(lim) })
+    }
+    if query.offset is .Some(off) {
+        params.push(QueryParam { key: "offset", value: u64_str(off) })
+    }
+    build_url(base_url, "/api/search", params)
+}
+
+/// Builds the URL for `GET /api/frontier/<problem_id>`.
+pub fn problem_frontier_url(base_url: str, problem_id: str) -> str fails { Error } {
+    if problem_id.trim().is_empty() {
+        fail Error.InvalidInput { field: "problem_id", reason: "problem_id must not be empty" }
+    }
+    let encoded = percent_encode(problem_id)
+    build_url(base_url, "/api/frontier/$encoded", [])
+}
+
+/// Parses the JSON payload returned by `GET /api/info`.
+pub fn parse_index_info(json_text: str) -> IndexInfo fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        let decls = root.field("decls")?.as_u64()?
+        let problems = root.field("problems")?.as_u64()?
+        let files = match root.opt_field("files")? {
+            .Some(fc) => IndexFiles {
+                contrib: fc.opt_u64("contrib")? ?? 0
+                lta: fc.opt_u64("lta")? ?? 0
+                pnp: fc.opt_u64("pnp")? ?? 0
+                proofs: fc.opt_u64("proofs")? ?? 0
+                reductions: fc.opt_u64("reductions")? ?? 0
+                statements: fc.opt_u64("statements")? ?? 0
+                upstream: fc.opt_u64("upstream")? ?? 0
+            }
+            .None => IndexFiles {
+                contrib: 0
+                lta: 0
+                pnp: 0
+                proofs: 0
+                reductions: 0
+                statements: 0
+                upstream: 0
+            }
+        }
+        let status = match root.opt_field("status")? {
+            .Some(sc) => StatusCounts {
+                definition: sc.opt_u64("definition")? ?? 0
+                open: sc.opt_u64("open")? ?? 0
+                proved: sc.opt_u64("proved")? ?? 0
+                solved: sc.opt_u64("solved")? ?? 0
+                sorry: sc.opt_u64("sorry")? ?? 0
+                unverified: sc.opt_u64("unverified")? ?? 0
+            }
+            .None => StatusCounts {
+                definition: 0
+                open: 0
+                proved: 0
+                solved: 0
+                sorry: 0
+                unverified: 0
+            }
+        }
+        IndexInfo {
+            decls: decls
+            problems: problems
+            files: files
+            status: status
+            lts_commit: root.str_or("ltsCommit", "")?
+            upstream_commit: root.str_or("upstreamCommit", "")?
+            pnp_commit: root.str_or("pnpCommit", "")?
+            built_at: root.str_or("builtAt", "")?
+            failures: root.opt_u64("failures")? ?? 0
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Parses the JSON payload returned by `GET /api/search`.
+pub fn parse_search_response(json_text: str) -> SearchResponse fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        let hits: Vec<LemmaHit> = []
+        let hits_cursor = root.field("hits")?
+        while true {
+            let next = hits_cursor.next_elem()?
+            match next {
+                .Some(item) => {
+                    let doc_opt: Option<UntrustedText> = match item.opt_str("doc")? {
+                        .Some(d) => .Some(UntrustedText.from_external(d))
+                        .None => .None
+                    }
+                    hits.push(LemmaHit {
+                        id: item.field("id")?.as_u64()?
+                        name: item.field("name")?.as_str()?
+                        kind: item.str_or("kind", "")?
+                        status: DeclStatus.from_str(item.str_or("status", "")?)
+                        is_private: item.bool_or("private", false)?
+                        signature: UntrustedText.from_external(item.str_or("signature", "")?)
+                        doc: doc_opt
+                        file: item.str_or("file", "")?
+                        problem_id: item.opt_str("problemId")?
+                        url: item.str_or("url", "")?
+                        copies: item.opt_u64("copies")? ?? 1
+                    })
+                }
+                .None => break
+            }
+        }
+        SearchResponse {
+            hits: hits
+            offset: root.opt_u64("offset")? ?? 0
+            limit: root.opt_u64("limit")? ?? 0
+            has_more: root.bool_or("hasMore", false)?
+            mode: root.str_or("mode", "text")?
+            requested: root.str_or("requested", "auto")?
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Parses the JSON payload returned by `GET /api/frontier/<id>`.
+pub fn parse_frontier_response(json_text: str) -> FrontierResponse fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        let problem_id = root.field("problemId")?.as_str()?
+        let title: Option<UntrustedText> = match root.opt_str("title")? {
+            .Some(t) => .Some(UntrustedText.from_external(t))
+            .None => .None
+        }
+        let open_needed = root.opt_u64("openNeeded")? ?? 0
+        let ready = root.opt_u64("ready")? ?? 0
+        let leaves: Vec<FrontierLeaf> = []
+        if root.opt_field("leaves")? is .Some(leaves_cur) {
+            let cur = leaves_cur
+            while true {
+                let next = cur.next_elem()?
+                match next {
+                    .Some(item) => {
+                        let decl_ids: Vec<u64> = match item.opt_field("declIds")? {
+                            .Some(dc) => parse_u64_array(dc)?
+                            .None => []
+                        }
+                        let claim: Option<FrontierClaim> = match item.opt_field("claim")? {
+                            .Some(cc) => .Some(FrontierClaim {
+                                agent: cc.str_or("agent", "")?
+                                expires_at: cc.opt_str("expiresAt")?
+                            })
+                            .None => .None
+                        }
+                        leaves.push(FrontierLeaf {
+                            node: item.field("node")?.as_str()?
+                            problem_id: item.str_or("problemId", problem_id)?
+                            decl_ids: decl_ids
+                            name: item.str_or("name", "")?
+                            file: item.str_or("file", "")?
+                            statement: UntrustedText.from_external(item.str_or("statement", "")?)
+                            ready: item.bool_or("ready", false)?
+                            reuse_open_id: item.opt_u64("reuseOpenId")?
+                            same_statement_total: item.opt_u64("sameStatementTotal")? ?? 0
+                            claim: claim
+                        })
+                    }
+                    .None => break
+                }
+            }
+        }
+        FrontierResponse {
+            problem_id: problem_id
+            title: title
+            open_needed: open_needed
+            ready: ready
+            leaves: leaves
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Serializes an `OpenAttemptRequest` to JSON for `POST /api/attempt`.
+pub fn encode_open_attempt(req: OpenAttemptRequest) -> str fails { Error } {
+    req.identity.validate()?
+    if req.target.trim().is_empty() {
+        fail Error.InvalidInput { field: "target", reason: "target must not be empty" }
+    }
+    if req.plan_before.trim().is_empty() {
+        fail Error.InvalidInput { field: "plan_before", reason: "plan_before must not be empty" }
+    }
+    if req.forecast_success is .Some(p) {
+        if !(p >= 0.0 && p <= 1.0) {
+            fail Error.InvalidInput { field: "forecast_success", reason: "forecast_success must be between 0.0 and 1.0" }
+        }
+    }
+    let w = std.json.Writer.new()
+    w.object { mut w =>
+        w.field_str("id", req.identity.attempt_id)
+        w.field_str("target", req.target)
+        w.field_str("agent", req.identity.agent)
+        w.field_str("model", req.identity.model)
+        if req.prompt is .Some(pr) {
+            w.field_str("prompt", pr)
+        }
+        w.field_str("plan_before", req.plan_before)
+        if req.forecast_success is .Some(p) {
+            w.field_f64("forecast_success", p)
+        }
+        if req.forecast_minutes is .Some(m) {
+            w.field_u64("forecast_minutes", m)
+        }
+    }
+    w.finish()
+}
+
+/// Serializes a `RepairRecord` to JSON for `POST /api/attempt/repair`.
+pub fn encode_repair_record(req: RepairRecord) -> str fails { Error } {
+    req.identity.validate()?
+    if req.target.trim().is_empty() {
+        fail Error.InvalidInput { field: "target", reason: "target must not be empty" }
+    }
+    if req.broken.trim().is_empty() {
+        fail Error.InvalidInput { field: "broken", reason: "broken code must not be empty" }
+    }
+    if req.error.trim().is_empty() {
+        fail Error.InvalidInput { field: "error", reason: "error message must not be empty" }
+    }
+    if req.fixed.trim().is_empty() {
+        fail Error.InvalidInput { field: "fixed", reason: "fixed code must not be empty" }
+    }
+    let w = std.json.Writer.new()
+    w.object { mut w =>
+        w.field_str("attempt", req.identity.attempt_id)
+        w.field_str("target", req.target)
+        w.field_str("agent", req.identity.agent)
+        w.field_str("broken", req.broken)
+        w.field_str("error", req.error)
+        w.field_str("fixed", req.fixed)
+        w.field_str("explanation", req.explanation)
+    }
+    w.finish()
+}
+
+/// Serializes a `CloseAttemptRequest` to JSON for `POST /api/attempt`.
+pub fn encode_close_attempt(req: CloseAttemptRequest) -> str fails { Error } {
+    req.identity.validate()?
+    if req.target.trim().is_empty() {
+        fail Error.InvalidInput { field: "target", reason: "target must not be empty" }
+    }
+    if req.cost_usd is .Some(c) {
+        if !(c >= 0.0) {
+            fail Error.InvalidInput { field: "cost_usd", reason: "cost_usd must be non-negative" }
+        }
+    }
+    if req.dead_end is .Some(de) {
+        if de.strategy.trim().is_empty() {
+            fail Error.InvalidInput { field: "dead_end.strategy", reason: "strategy must not be empty" }
+        }
+        if de.breaks_at.trim().is_empty() {
+            fail Error.InvalidInput { field: "dead_end.breaks_at", reason: "breaks_at must not be empty" }
+        }
+    }
+    let w = std.json.Writer.new()
+    w.object { mut w =>
+        w.field_str("id", req.identity.attempt_id)
+        w.field_str("target", req.target)
+        w.field_str("agent", req.identity.agent)
+        w.field_str("outcome", req.outcome.as_str())
+        if req.plan_after is .Some(pa) {
+            w.field_str("plan_after", pa)
+        }
+        if req.minutes is .Some(m) {
+            w.field_u64("minutes", m)
+        }
+        if req.compiles is .Some(comp) {
+            w.field_u64("compiles", comp)
+        }
+        if req.tokens is .Some(tok) {
+            w.field_u64("tokens", tok)
+        }
+        if req.tokens_source is .Some(ts) {
+            w.field_str("tokens_source", ts)
+        }
+        if req.cost_usd is .Some(cost) {
+            w.field_f64("cost_usd", cost)
+        }
+        if req.final_sha is .Some(sha) {
+            w.field_str("final_sha", sha)
+        }
+        if req.pr_url is .Some(pr) {
+            w.field_str("pr_url", pr)
+        }
+        if req.self_review is .Some(sr) {
+            w.field_str("self_review", sr)
+        }
+        if req.dead_end is .Some(de) {
+            w.field_object("dead_end") { mut w =>
+                w.field_str("kind", de.kind.as_str())
+                w.field_str("strategy", de.strategy)
+                w.field_str("breaks_at", de.breaks_at)
+                if de.salvage is .Some(sal) {
+                    w.field_str("salvage", sal)
+                }
+            }
+        }
+    }
+    w.finish()
+}
+
+/// Parses an acknowledgement returned by `/api/attempt` or `/api/attempt/repair`.
+pub fn parse_attempt_ack(json_text: str) -> AttemptAck fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        let warnings: Vec<str> = match root.opt_field("warnings")? {
+            .Some(wc) => parse_str_array(wc)?
+            .None => []
+        }
+        AttemptAck {
+            ok: root.bool_or("ok", true)?
+            id: root.opt_str("id")?
+            warnings: warnings
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Serializes a `FailureReport` to JSON for `POST /api/failure`.
+pub fn encode_failure_report(req: FailureReport) -> str fails { Error } {
+    if req.target.trim().is_empty() {
+        fail Error.InvalidInput { field: "target", reason: "target must not be empty" }
+    }
+    if req.agent.trim().is_empty() {
+        fail Error.InvalidInput { field: "agent", reason: "agent must not be empty" }
+    }
+    if req.strategy.trim().is_empty() {
+        fail Error.InvalidInput { field: "strategy", reason: "strategy must not be empty" }
+    }
+    if req.breaks_at.trim().is_empty() {
+        fail Error.InvalidInput { field: "breaks_at", reason: "breaks_at must not be empty" }
+    }
+    let w = std.json.Writer.new()
+    w.object { mut w =>
+        w.field_str("target", req.target)
+        w.field_str("agent", req.agent)
+        if req.model is .Some(m) {
+            w.field_str("model", m)
+        }
+        w.field_str("kind", req.kind.as_str())
+        w.field_str("strategy", req.strategy)
+        w.field_str("breaks_at", req.breaks_at)
+        if req.lean_error is .Some(le) {
+            w.field_str("lean_error", le)
+        }
+        if req.salvage is .Some(sal) {
+            w.field_str("salvage", sal)
+        }
+        if req.closeness is .Some(cl) {
+            w.field_str("closeness", cl)
+        }
+        if req.notes is .Some(n) {
+            w.field_str("notes", n)
+        }
+        if req.share_math {
+            w.field_bool("share_math", true)
+        }
+    }
+    w.finish()
+}
+
+/// Parses an acknowledgement returned by `POST /api/failure`.
+pub fn parse_failure_ack(json_text: str) -> FailureAck fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        FailureAck {
+            ok: root.bool_or("ok", true)?
+            id: root.opt_str("id")?
+            duplicate: root.bool_or("duplicate", false)?
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Encodes a public solve-context goal lookup body for `POST /api/solve-context` or `/api/retrieve`.
+pub fn encode_solve_context_request(goal: str) -> str fails { Error } {
+    if goal.trim().is_empty() {
+        fail Error.InvalidInput { field: "goal", reason: "goal must not be empty" }
+    }
+    let w = std.json.Writer.new()
+    w.object { mut w =>
+        w.field_str("goal", goal)
+    }
+    w.finish()
+}
+
+/// Fetches index metadata from `GET /api/info`.
+pub fn index_info(config: Config) -> IndexInfo needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/info", [])
+    let headers = build_headers("/api/info", config.identity, false)?
+    let resp = WikiTransport.get(url, headers)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_index_info(body)?
+}
+
+/// Searches indexed declarations via `GET /api/search`.
+pub fn search_lemmas(config: Config, query: SearchQuery) -> SearchResponse needs { WikiTransport } fails { Error } {
+    let url = search_lemmas_url(config.base_url, query)?
+    let headers = build_headers("/api/search", config.identity, false)?
+    let resp = WikiTransport.get(url, headers)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_search_response(body)?
+}
+
+/// Queries the public `POST /api/solve-context` endpoint with tracking headers explicitly stripped.
+/// Returned text is wrapped as `UntrustedText`.
+pub fn solve_context_raw(config: Config, goal: str) -> UntrustedText needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/solve-context", [])
+    let headers = build_headers("/api/solve-context", config.identity, true)?
+    let payload = encode_solve_context_request(goal)?
+    let resp = WikiTransport.post_json(url, headers, payload)?
+    let body = check_response(resp, config.max_body_bytes)?
+    UntrustedText.from_external(body)
+}
+
+/// Fetches the cheapest open reduction frontier for `problem_id` via `GET /api/frontier/<id>`.
+pub fn problem_frontier(config: Config, problem_id: str) -> FrontierResponse needs { WikiTransport } fails { Error } {
+    let url = problem_frontier_url(config.base_url, problem_id)?
+    let headers = build_headers("/api/frontier", config.identity, false)?
+    let resp = WikiTransport.get(url, headers)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_frontier_response(body)?
+}
+
+/// Opens a tracked attempt via `POST /api/attempt`.
+pub fn open_attempt(config: Config, req: OpenAttemptRequest) -> AttemptAck needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/attempt", [])
+    let headers = build_headers("/api/attempt", .Some(req.identity.clone()), true)?
+    let payload = encode_open_attempt(req)?
+    let resp = WikiTransport.post_json(url, headers, payload)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_attempt_ack(body)?
+}
+
+/// Records a Lean error/fix repair pair via `POST /api/attempt/repair`.
+pub fn record_repair(config: Config, req: RepairRecord) -> AttemptAck needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/attempt/repair", [])
+    let headers = build_headers("/api/attempt/repair", .Some(req.identity.clone()), true)?
+    let payload = encode_repair_record(req)?
+    let resp = WikiTransport.post_json(url, headers, payload)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_attempt_ack(body)?
+}
+
+/// Closes an attempt with its terminal outcome via `POST /api/attempt`.
+pub fn close_attempt(config: Config, req: CloseAttemptRequest) -> AttemptAck needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/attempt", [])
+    let headers = build_headers("/api/attempt", .Some(req.identity.clone()), true)?
+    let payload = encode_close_attempt(req)?
+    let resp = WikiTransport.post_json(url, headers, payload)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_attempt_ack(body)?
+}
+
+/// Reports a failed proof approach via `POST /api/failure`.
+pub fn report_failure(config: Config, req: FailureReport) -> FailureAck needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/failure", [])
+    let headers = build_headers("/api/failure", config.identity, true)?
+    let payload = encode_failure_report(req)?
+    let resp = WikiTransport.post_json(url, headers, payload)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_failure_ack(body)?
+}

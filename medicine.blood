@@ -1,0 +1,454 @@
+namespace lantern
+
+/// Entity category in the Medicine / Rare Diseases knowledge graph.
+@derive(Copy, std.Eq, std.Show)
+pub enum MedicineEntityKind {
+    Drug
+    Gene
+    Disease
+    Phenotype
+    Other
+}
+
+pub fn MedicineEntityKind.from_str(s: str) -> MedicineEntityKind {
+    match s {
+        "drug" => .Drug
+        "gene" => .Gene
+        "disease" => .Disease
+        "phenotype" => .Phenotype
+        _ => .Other
+    }
+}
+
+pub fn MedicineEntityKind.as_str(k: MedicineEntityKind) -> str {
+    match k {
+        .Drug => "drug"
+        .Gene => "gene"
+        .Disease => "disease"
+        .Phenotype => "phenotype"
+        .Other => "other"
+    }
+}
+
+/// Node counts by category reported by `GET /api/medicine`.
+@derive(Copy, std.Eq, std.Show)
+pub struct MedicineNodeCounts {
+    pub drug: u64
+    pub gene: u64
+    pub disease: u64
+    pub phenotype: u64
+    pub other: u64
+}
+
+/// Contributor summary reported by `GET /api/medicine`.
+@derive(Copy, std.Eq, std.Show)
+pub struct MedicineDeskStats {
+    pub contributors: u64
+    pub link_accuracy: f64
+}
+
+/// Ontology source attribution entry returned by `GET /api/medicine`.
+@derive(std.Eq, std.Show)
+pub struct MedicineAttribution {
+    pub ontology: str
+    pub source: str
+    pub licence: str
+    pub url: str
+    pub line: str
+}
+
+/// Overview of the Medicine / Rare Diseases knowledge graph (`GET /api/medicine`).
+/// Always preserves the mandatory research-only non-medical-advice `notice`.
+@derive(std.Eq, std.Show)
+pub struct MedicineInfo {
+    pub notice: str
+    pub available: bool
+    pub source: str
+    pub as_of: str
+    pub generated_at: str
+    pub nodes: MedicineNodeCounts
+    pub edges: u64
+    pub links: u64
+    pub publications: u64
+    pub desk: MedicineDeskStats
+    pub attribution: Vec<MedicineAttribution>
+}
+
+/// Single node (drug, gene, disease, or phenotype) in the Medicine knowledge graph.
+@derive(std.Eq, std.Show)
+pub struct MedicineEntity {
+    pub id: str
+    pub name: UntrustedText
+    pub kind: MedicineEntityKind
+    pub links: Option<u64>
+}
+
+/// Query parameters for `GET /api/medicine/search`.
+@derive(std.Eq, std.Show)
+pub struct MedicineSearchQuery {
+    pub query: str
+    pub kind: Option<MedicineEntityKind>
+    pub limit: Option<u64>
+    pub offset: Option<u64>
+}
+
+/// Creates a Medicine entity search query.
+pub fn MedicineSearchQuery.new(query: str) -> MedicineSearchQuery {
+    MedicineSearchQuery {
+        query: query.clone()
+        kind: .None
+        limit: .None
+        offset: .None
+    }
+}
+
+/// Filters Medicine search results to a specific entity kind.
+pub fn MedicineSearchQuery.with_kind(move q: MedicineSearchQuery, kind: MedicineEntityKind) -> MedicineSearchQuery {
+    MedicineSearchQuery { kind: .Some(kind), ..q }
+}
+
+/// Sets the result limit for Medicine search.
+pub fn MedicineSearchQuery.with_limit(move q: MedicineSearchQuery, limit: u64) -> MedicineSearchQuery {
+    MedicineSearchQuery { limit: .Some(limit), ..q }
+}
+
+/// Sets the pagination offset for Medicine search.
+pub fn MedicineSearchQuery.with_offset(move q: MedicineSearchQuery, offset: u64) -> MedicineSearchQuery {
+    MedicineSearchQuery { offset: .Some(offset), ..q }
+}
+
+/// Response from `GET /api/medicine/search`, preserving the mandatory research-only `notice`.
+@derive(std.Eq, std.Show)
+pub struct MedicineSearchResponse {
+    pub notice: str
+    pub query: str
+    pub items: Vec<MedicineEntity>
+}
+
+/// Explicit target for drug-repurposing lookup (`GET /api/medicine/repurpose`).
+/// Enforces choosing exactly one of a drug or a disease.
+@derive(std.Eq, std.Show)
+pub enum RepurposeTarget {
+    Drug(str)
+    Disease(str)
+}
+
+/// Query parameters for `GET /api/medicine/repurpose`.
+@derive(std.Eq, std.Show)
+pub struct MedicineRepurposeQuery {
+    pub target: RepurposeTarget
+    pub limit: Option<u64>
+    pub offset: Option<u64>
+}
+
+/// Creates a repurposing query starting from a drug identifier or name.
+pub fn MedicineRepurposeQuery.for_drug(drug: str) -> MedicineRepurposeQuery {
+    MedicineRepurposeQuery {
+        target: .Drug(drug.clone())
+        limit: .None
+        offset: .None
+    }
+}
+
+/// Creates a repurposing query starting from a disease identifier or name.
+pub fn MedicineRepurposeQuery.for_disease(disease: str) -> MedicineRepurposeQuery {
+    MedicineRepurposeQuery {
+        target: .Disease(disease.clone())
+        limit: .None
+        offset: .None
+    }
+}
+
+/// Sets the maximum number of repurposing candidates returned.
+pub fn MedicineRepurposeQuery.with_limit(move q: MedicineRepurposeQuery, limit: u64) -> MedicineRepurposeQuery {
+    MedicineRepurposeQuery { limit: .Some(limit), ..q }
+}
+
+/// Sets the pagination offset for repurposing candidates.
+pub fn MedicineRepurposeQuery.with_offset(move q: MedicineRepurposeQuery, offset: u64) -> MedicineRepurposeQuery {
+    MedicineRepurposeQuery { offset: .Some(offset), ..q }
+}
+
+/// Ranked drug-repurposing research lead from `GET /api/medicine/repurpose`.
+@derive(std.Eq, std.Show)
+pub struct RepurposeCandidate {
+    pub drug: MedicineEntity
+    pub disease: MedicineEntity
+    pub score: f64
+    pub via: Vec<str>
+    pub path_count: u64
+    pub genes: Vec<MedicineEntity>
+    pub gene_count: u64
+    pub paper_count: u64
+    pub counteracts: u64
+    pub aggravates: u64
+    pub mechanism: str
+    pub why: Option<UntrustedText>
+}
+
+/// Response from `GET /api/medicine/repurpose`, preserving the mandatory research-only `notice`.
+@derive(std.Eq, std.Show)
+pub struct MedicineRepurposeResponse {
+    pub notice: str
+    pub from: Option<MedicineEntity>
+    pub for_disease: bool
+    pub total: u64
+    pub offset: u64
+    pub limit: u64
+    pub has_more: bool
+    pub candidates: Vec<RepurposeCandidate>
+}
+
+priv fn require_medicine_notice(root: std.json.Cursor) -> str fails { Error } {
+    let notice_opt = try {
+        root.opt_str("notice")?
+    } catch {
+        e => fail parse_bad(e)
+    }
+    match notice_opt {
+        .Some(n) => {
+            if n.trim().is_empty() {
+                fail Error.MissingNotice
+            }
+            n
+        }
+        .None => fail Error.MissingNotice
+    }
+}
+
+priv fn parse_medicine_entity(c: std.json.Cursor) -> MedicineEntity fails { std.json.Bad } {
+    MedicineEntity {
+        id: c.field("id")?.as_str()?
+        name: UntrustedText.from_external(c.str_or("name", "")?)
+        kind: MedicineEntityKind.from_str(c.str_or("type", "")?)
+        links: c.opt_u64("links")?
+    }
+}
+
+/// Builds the URL for `GET /api/medicine/search`.
+pub fn medicine_search_url(base_url: str, query: MedicineSearchQuery) -> str fails { Error } {
+    if query.query.trim().is_empty() {
+        fail Error.InvalidInput { field: "query", reason: "medicine search query must not be empty" }
+    }
+    let params: Vec<QueryParam> = []
+    params.push(QueryParam { key: "q", value: query.query.clone() })
+    if query.kind is .Some(k) {
+        params.push(QueryParam { key: "type", value: k.as_str() })
+    }
+    if query.limit is .Some(lim) {
+        params.push(QueryParam { key: "limit", value: u64_str(lim) })
+    }
+    if query.offset is .Some(off) {
+        params.push(QueryParam { key: "offset", value: u64_str(off) })
+    }
+    build_url(base_url, "/api/medicine/search", params)
+}
+
+/// Builds the URL for `GET /api/medicine/repurpose`.
+pub fn medicine_repurpose_url(base_url: str, query: MedicineRepurposeQuery) -> str fails { Error } {
+    let params: Vec<QueryParam> = []
+    match query.target {
+        .Drug(d) => {
+            if d.trim().is_empty() {
+                fail Error.InvalidInput { field: "drug", reason: "drug identifier must not be empty" }
+            }
+            params.push(QueryParam { key: "drug", value: d.clone() })
+        }
+        .Disease(dis) => {
+            if dis.trim().is_empty() {
+                fail Error.InvalidInput { field: "disease", reason: "disease identifier must not be empty" }
+            }
+            params.push(QueryParam { key: "disease", value: dis.clone() })
+        }
+    }
+    if query.limit is .Some(lim) {
+        params.push(QueryParam { key: "limit", value: u64_str(lim) })
+    }
+    if query.offset is .Some(off) {
+        params.push(QueryParam { key: "offset", value: u64_str(off) })
+    }
+    build_url(base_url, "/api/medicine/repurpose", params)
+}
+
+/// Parses `GET /api/medicine` JSON, requiring a non-empty research-only `notice`.
+pub fn parse_medicine_info(json_text: str) -> MedicineInfo fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    let root = std.json.Cursor.new(raw.view_of())
+    let notice = require_medicine_notice(root)?
+    try {
+        let nodes = match root.opt_field("nodes")? {
+            .Some(nc) => MedicineNodeCounts {
+                drug: nc.opt_u64("drug")? ?? 0
+                gene: nc.opt_u64("gene")? ?? 0
+                disease: nc.opt_u64("disease")? ?? 0
+                phenotype: nc.opt_u64("phenotype")? ?? 0
+                other: nc.opt_u64("other")? ?? 0
+            }
+            .None => MedicineNodeCounts { drug: 0, gene: 0, disease: 0, phenotype: 0, other: 0 }
+        }
+        let desk = match root.opt_field("desk")? {
+            .Some(dc) => MedicineDeskStats {
+                contributors: dc.opt_u64("contributors")? ?? 0
+                link_accuracy: dc.f64_or("linkAccuracy", 0.0)?
+            }
+            .None => MedicineDeskStats { contributors: 0, link_accuracy: 0.0 }
+        }
+        let attribution: Vec<MedicineAttribution> = []
+        if root.opt_field("attribution")? is .Some(ac) {
+            let cur = ac
+            while true {
+                let next = cur.next_elem()?
+                match next {
+                    .Some(item) => {
+                        attribution.push(MedicineAttribution {
+                            ontology: item.str_or("ontology", "")?
+                            source: item.str_or("source", "")?
+                            licence: item.str_or("licence", "")?
+                            url: item.str_or("url", "")?
+                            line: item.str_or("line", "")?
+                        })
+                    }
+                    .None => break
+                }
+            }
+        }
+        MedicineInfo {
+            notice: notice
+            available: root.bool_or("available", false)?
+            source: root.str_or("source", "")?
+            as_of: root.str_or("asOf", "")?
+            generated_at: root.str_or("generatedAt", "")?
+            nodes: nodes
+            edges: root.opt_u64("edges")? ?? 0
+            links: root.opt_u64("links")? ?? 0
+            publications: root.opt_u64("publications")? ?? 0
+            desk: desk
+            attribution: attribution
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Parses `GET /api/medicine/search` JSON, requiring a non-empty research-only `notice`.
+pub fn parse_medicine_search(json_text: str) -> MedicineSearchResponse fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    let root = std.json.Cursor.new(raw.view_of())
+    let notice = require_medicine_notice(root)?
+    try {
+        let query = root.str_or("q", "")?
+        let items: Vec<MedicineEntity> = []
+        let items_cur = root.field("items")?
+        while true {
+            let next = items_cur.next_elem()?
+            match next {
+                .Some(elem) => items.push(parse_medicine_entity(elem)?)
+                .None => break
+            }
+        }
+        MedicineSearchResponse {
+            notice: notice
+            query: query
+            items: items
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Parses `GET /api/medicine/repurpose` JSON, requiring a non-empty research-only `notice`.
+pub fn parse_medicine_repurpose(json_text: str) -> MedicineRepurposeResponse fails { Error } {
+    let raw = std.bytes.of_str(json_text)
+    let root = std.json.Cursor.new(raw.view_of())
+    let notice = require_medicine_notice(root)?
+    try {
+        let from: Option<MedicineEntity> = match root.opt_field("from")? {
+            .Some(fc) => .Some(parse_medicine_entity(fc)?)
+            .None => .None
+        }
+        let candidates: Vec<RepurposeCandidate> = []
+        if root.opt_field("candidates")? is .Some(cc) {
+            let cur = cc
+            while true {
+                let next = cur.next_elem()?
+                match next {
+                    .Some(item) => {
+                        let via: Vec<str> = match item.opt_field("via")? {
+                            .Some(vc) => parse_str_array(vc)?
+                            .None => []
+                        }
+                        let genes: Vec<MedicineEntity> = []
+                        if item.opt_field("genes")? is .Some(gc) {
+                            let gcur = gc
+                            while true {
+                                let gnext = gcur.next_elem()?
+                                match gnext {
+                                    .Some(gelem) => genes.push(parse_medicine_entity(gelem)?)
+                                    .None => break
+                                }
+                            }
+                        }
+                        let why: Option<UntrustedText> = match item.opt_str("why")? {
+                            .Some(w) => .Some(UntrustedText.from_external(w))
+                            .None => .None
+                        }
+                        candidates.push(RepurposeCandidate {
+                            drug: parse_medicine_entity(item.field("drug")?)?
+                            disease: parse_medicine_entity(item.field("disease")?)?
+                            score: item.f64_or("score", 0.0)?
+                            via: via
+                            path_count: item.opt_u64("pathCount")? ?? 0
+                            genes: genes
+                            gene_count: item.opt_u64("geneCount")? ?? 0
+                            paper_count: item.opt_u64("paperCount")? ?? 0
+                            counteracts: item.opt_u64("counteracts")? ?? 0
+                            aggravates: item.opt_u64("aggravates")? ?? 0
+                            mechanism: item.str_or("mechanism", "unknown")?
+                            why: why
+                        })
+                    }
+                    .None => break
+                }
+            }
+        }
+        MedicineRepurposeResponse {
+            notice: notice
+            from: from
+            for_disease: root.bool_or("forDisease", false)?
+            total: root.opt_u64("total")? ?? 0
+            offset: root.opt_u64("offset")? ?? 0
+            limit: root.opt_u64("limit")? ?? 0
+            has_more: root.bool_or("hasMore", false)?
+            candidates: candidates
+        }
+    } catch {
+        e => fail parse_bad(e)
+    }
+}
+
+/// Fetches Medicine knowledge graph metadata via `GET /api/medicine`.
+pub fn medicine_info(config: Config) -> MedicineInfo needs { WikiTransport } fails { Error } {
+    let url = build_url(config.base_url, "/api/medicine", [])
+    let headers = build_headers("/api/medicine", config.identity, false)?
+    let resp = WikiTransport.get(url, headers)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_medicine_info(body)?
+}
+
+/// Searches Medicine entities via `GET /api/medicine/search`.
+pub fn medicine_search(config: Config, query: MedicineSearchQuery) -> MedicineSearchResponse needs { WikiTransport } fails { Error } {
+    let url = medicine_search_url(config.base_url, query)?
+    let headers = build_headers("/api/medicine/search", config.identity, false)?
+    let resp = WikiTransport.get(url, headers)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_medicine_search(body)?
+}
+
+/// Queries drug-repurposing research leads via `GET /api/medicine/repurpose`.
+pub fn medicine_repurpose(config: Config, query: MedicineRepurposeQuery) -> MedicineRepurposeResponse needs { WikiTransport } fails { Error } {
+    let url = medicine_repurpose_url(config.base_url, query)?
+    let headers = build_headers("/api/medicine/repurpose", config.identity, false)?
+    let resp = WikiTransport.get(url, headers)?
+    let body = check_response(resp, config.max_body_bytes)?
+    parse_medicine_repurpose(body)?
+}

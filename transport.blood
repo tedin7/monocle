@@ -1,0 +1,199 @@
+namespace lantern
+
+/// HTTP method recorded by the fake transport layer.
+@derive(Copy, std.Eq, std.Show)
+pub enum HttpMethod {
+    Get
+    Post
+}
+
+/// Request captured by `WikiTransport.Fake` for deterministic offline assertions.
+@derive(std.Eq, std.Show)
+pub struct RecordedRequest {
+    pub method: HttpMethod
+    pub url: str
+    pub headers: Vec<Header>
+    pub body: Option<str>
+}
+
+/// Queued reply for `WikiTransport.Fake`.
+@derive(std.Eq, std.Show)
+pub enum FakeReply {
+    Respond(HttpResponse)
+    Fail(Error)
+}
+
+/// Injectable HTTP transport service so consumers can wire `pkg/http` in production
+/// or `WikiTransport.Fake` in offline tests, while keeping `lantern` pure (`caps: []`).
+pub shareable service WikiTransport {
+    /// Performs an HTTP GET against `url` with `headers`.
+    fn get(url: str, headers: Vec<Header>) -> HttpResponse fails { Error };
+
+    /// Performs an HTTP POST with JSON `body` against `url` with `headers`.
+    fn post_json(url: str, headers: Vec<Header>, body: str) -> HttpResponse fails { Error };
+}
+
+/// Control service paired with `WikiTransport.Fake` for queuing replies and inspecting requests.
+pub shareable service WikiTransport.FakeControl {
+    /// Queues an HTTP status and body to be returned by the next request without a route match.
+    fn enqueue_response(status: u16, body: str);
+
+    /// Queues a `200 OK` JSON response body for the next request without a route match.
+    fn enqueue_json(body: str);
+
+    /// Queues a transport-level failure for the next request without a route match.
+    fn enqueue_error(err: Error);
+
+    /// Registers a deterministic reply for exact `url` matches (replaces any prior route for `url`).
+    fn set_route_response(url: str, status: u16, body: str);
+
+    /// Returns all requests captured so far in call order.
+    fn recorded_requests() -> Vec<RecordedRequest>;
+
+    /// Returns the number of requests captured so far.
+    fn request_count() -> u64;
+
+    /// Clears queued replies, routes, and recorded requests.
+    fn reset();
+}
+
+priv struct FakeRoute {
+    url: str
+    response: HttpResponse
+}
+
+priv struct FakeTransportState {
+    queue: Vec<FakeReply>
+    queue_head: u64
+    routes: Vec<FakeRoute>
+    requests: Vec<RecordedRequest>
+}
+
+priv fn fake_state_empty() -> FakeTransportState {
+    FakeTransportState {
+        queue: []
+        queue_head: 0
+        routes: []
+        requests: []
+    }
+}
+
+priv fn fake_handle(
+    state: view std.sync.Shared<std.sync.Mutex<FakeTransportState>>,
+    method: HttpMethod,
+    url: str,
+    headers: Vec<Header>,
+    body: Option<str>,
+) -> HttpResponse fails { Error } {
+    let reply: FakeReply = state.with_mutex { mut s =>
+        s.requests.push(RecordedRequest {
+            method: method
+            url: url.clone()
+            headers: headers.clone()
+            body: body.clone()
+        })
+        let found: Option<HttpResponse> = .None
+        for r in s.routes {
+            if r.url == url {
+                found = .Some(r.response.clone())
+            }
+        }
+        if found is .Some(resp) {
+            FakeReply.Respond(move resp)
+        } else if s.queue_head < s.queue.len() {
+            let idx = s.queue_head
+            s.queue_head += 1
+            s.queue[idx].clone()
+        } else {
+            FakeReply.Fail(Error.Transport { message: "no fake reply configured for $url" })
+        }
+    }
+    match move reply {
+        .Respond(resp) => resp
+        .Fail(err) => fail err
+    }
+}
+
+priv fn fake_enqueue(state: view std.sync.Shared<std.sync.Mutex<FakeTransportState>>, move reply: FakeReply) {
+    state.with_mutex { mut s =>
+        s.queue.push(move reply)
+    }
+}
+
+priv fn fake_set_route(
+    state: view std.sync.Shared<std.sync.Mutex<FakeTransportState>>,
+    url: str,
+    status: u16,
+    body: str,
+) {
+    state.with_mutex { mut s =>
+        let updated = false
+        for r in mut s.routes {
+            if r.url == url {
+                r.response = HttpResponse { status: status, body: body.clone() }
+                updated = true
+            }
+        }
+        if !updated {
+            s.routes.push(FakeRoute {
+                url: url.clone()
+                response: HttpResponse { status: status, body: body.clone() }
+            })
+        }
+    }
+}
+
+priv fn fake_requests(state: view std.sync.Shared<std.sync.Mutex<FakeTransportState>>) -> Vec<RecordedRequest> {
+    state.with_mutex { mut s =>
+        s.requests.clone()
+    }
+}
+
+priv fn fake_request_count(state: view std.sync.Shared<std.sync.Mutex<FakeTransportState>>) -> u64 {
+    state.with_mutex { mut s =>
+        s.requests.len()
+    }
+}
+
+priv fn fake_reset(state: view std.sync.Shared<std.sync.Mutex<FakeTransportState>>) {
+    state.with_mutex { mut s =>
+        s.queue.clear()
+        s.queue_head = 0
+        s.routes.clear()
+        s.requests.clear()
+    }
+}
+
+/// Deterministic in-memory `WikiTransport` layer for offline testing.
+/// Provide `WikiTransport.Fake` in a test block and drive it via `WikiTransport.FakeControl`.
+pub layer WikiTransport.Fake: WikiTransport, WikiTransport.FakeControl {
+    let state: std.sync.Shared<std.sync.Mutex<FakeTransportState>> =
+        std.sync.Shared.new_mutex<FakeTransportState>(fake_state_empty())
+    fn get(url: str, headers: Vec<Header>) -> HttpResponse fails { Error } {
+        fake_handle(state, .Get, url, headers, .None)?
+    }
+    fn post_json(url: str, headers: Vec<Header>, body: str) -> HttpResponse fails { Error } {
+        fake_handle(state, .Post, url, headers, .Some(body.clone()))?
+    }
+    fn enqueue_response(status: u16, body: str) {
+        fake_enqueue(state, .Respond(HttpResponse { status: status, body: body.clone() }))
+    }
+    fn enqueue_json(body: str) {
+        fake_enqueue(state, .Respond(HttpResponse { status: 200u16, body: body.clone() }))
+    }
+    fn enqueue_error(err: Error) {
+        fake_enqueue(state, .Fail(err.clone()))
+    }
+    fn set_route_response(url: str, status: u16, body: str) {
+        fake_set_route(state, url, status, body)
+    }
+    fn recorded_requests() -> Vec<RecordedRequest> {
+        fake_requests(state)
+    }
+    fn request_count() -> u64 {
+        fake_request_count(state)
+    }
+    fn reset() {
+        fake_reset(state)
+    }
+}

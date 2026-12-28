@@ -1,0 +1,156 @@
+namespace lantern
+
+/// Key/value pair for URL query string construction.
+@derive(std.Eq, std.Show)
+pub struct QueryParam {
+    pub key: str
+    pub value: str
+}
+
+/// Percent-encodes a URL path segment or query parameter value using RFC 3986 unreserved characters.
+pub fn percent_encode(input: str) -> str {
+    let out: str = ""
+    std.enc.push_percent(mut out, input, .Component)
+    out
+}
+
+/// Strips any trailing `/` characters from `base_url`.
+priv fn trim_trailing_slashes(s: str) -> str {
+    let end = s.len()
+    while end > 0 && s.byte(end - 1) == 47u8 {
+        end -= 1
+    }
+    let slice: view str = s[0..end]
+    slice.to_owned()
+}
+
+/// Builds a full request URL from `base_url`, `path`, and percent-encoded `query_params`.
+pub fn build_url(base_url: str, path: str, query_params: Vec<QueryParam>) -> str {
+    let base = trim_trailing_slashes(base_url)
+    let out: str = base
+    if !path.is_empty() && !path.starts_with("/") {
+        out.push("/")
+    }
+    out.push(path)
+    let first = true
+    for p in query_params {
+        if first {
+            out.push("?")
+            first = false
+        } else {
+            out.push("&")
+        }
+        std.enc.push_percent(mut out, p.key, .Component)
+        out.push("=")
+        std.enc.push_percent(mut out, p.value, .Component)
+    }
+    out
+}
+
+priv fn ascii_lowercase(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn strip_url_to_path(raw: str) -> str {
+    let lowered = ascii_lowercase(raw.trim())
+    let work: str = lowered
+    let scheme_pos = try work.find("://")
+    if scheme_pos is .Ok(pos) {
+        let after_scheme_start = pos + 3
+        let after: view str = work[after_scheme_start..work.len()]
+        let after_owned = after.to_owned()
+        let slash_pos = try after_owned.find("/")
+        match slash_pos {
+            .Ok(sp) => {
+                let p: view str = after_owned[sp..after_owned.len()]
+                work = p.to_owned()
+            }
+            .Err(_) => {
+                work = "/"
+            }
+        }
+    }
+    let q_pos = try work.find("?")
+    if q_pos is .Ok(qp) {
+        let p: view str = work[0..qp]
+        work = p.to_owned()
+    }
+    let h_pos = try work.find("#")
+    if h_pos is .Ok(hp) {
+        let p: view str = work[0..hp]
+        work = p.to_owned()
+    }
+    let trimmed = trim_trailing_slashes(work)
+    if trimmed.is_empty() {
+        "/"
+    } else if !trimmed.starts_with("/") {
+        "/$trimmed"
+    } else {
+        trimmed
+    }
+}
+
+/// Classifies an LTS Wiki path or URL according to the LTS Wiki privacy rule.
+/// `/api/solve-context` and `/api/retrieve` are strictly `PublicOnly` and must never
+/// receive `X-Attempt`, `X-Model`, or `X-Agent` tracking headers.
+pub fn endpoint_privacy(path_or_url: str) -> PrivacyPolicy {
+    let path = strip_url_to_path(path_or_url)
+    if path == "/api/solve-context" || path.starts_with("/api/solve-context/") || path == "/api/retrieve" || path.starts_with("/api/retrieve/") {
+        .PublicOnly
+    } else {
+        .Tracked
+    }
+}
+
+/// Builds HTTP headers for an LTS Wiki request, enforcing the privacy rule on
+/// `/api/solve-context` and `/api/retrieve`.
+pub fn build_headers(path_or_url: str, identity: Option<AttemptIdentity>, is_json_post: bool) -> Vec<Header> fails { Error } {
+    let headers: Vec<Header> = []
+    headers.push(Header { name: "Accept", value: "application/json" })
+    if is_json_post {
+        headers.push(Header { name: "Content-Type", value: "application/json" })
+    }
+    match endpoint_privacy(path_or_url) {
+        .PublicOnly => headers
+        .Tracked => {
+            if identity is .Some(id) {
+                id.validate()?
+                headers.push(Header { name: "X-Attempt", value: id.attempt_id.clone() })
+                headers.push(Header { name: "X-Model", value: id.model.clone() })
+                headers.push(Header { name: "X-Agent", value: id.agent.clone() })
+            }
+            headers
+        }
+    }
+}
+
+/// Returns `true` if `headers` includes any LTS tracking header (`X-Attempt`, `X-Model`, or `X-Agent`).
+pub fn has_tracking_headers(headers: Vec<Header>) -> bool {
+    for h in headers {
+        let name = ascii_lowercase(h.name)
+        if name == "x-attempt" || name == "x-model" || name == "x-agent" {
+            return true
+        }
+    }
+    false
+}
+
+/// Validates HTTP status code and response size limit, returning the response body on 2xx.
+priv fn check_response(resp: HttpResponse, max_body_bytes: u64) -> str fails { Error } {
+    if resp.body.len() > max_body_bytes {
+        fail Error.BodyTooLarge { len: resp.body.len(), max: max_body_bytes }
+    }
+    if resp.status < 200u16 || resp.status >= 300u16 {
+        fail Error.HttpStatus { status: resp.status, body: resp.body.clone() }
+    }
+    resp.body.clone()
+}
