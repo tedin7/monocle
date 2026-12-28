@@ -1,4 +1,4 @@
-namespace lantern
+namespace monocle
 
 // Pure-Blood client and protocol library for Left to Solve (`lefttosolve.com`)
 // and LTS Wiki (`wiki.lefttosolve.com`).

@@ -1,4 +1,4 @@
-namespace lantern
+namespace monocle
 
 /// Entity category in the Medicine / Rare Diseases knowledge graph.
 @derive(Copy, std.Eq, std.Show)

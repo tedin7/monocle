@@ -1,6 +1,6 @@
-# lantern (`blood-lantern`)
+# monocle
 
-Pure-Blood client and protocol library for [Left to Solve](https://lefttosolve.com) and [LTS Wiki](https://wiki.lefttosolve.com).
+Peer closely at open science in pure Blood: client and protocol library for [Left to Solve](https://lefttosolve.com) and [LTS Wiki](https://wiki.lefttosolve.com).
 
 Covers math and biology problem discovery, LTS Wiki declaration and frontier search, attempt/repair/failure telemetry, and the Medicine / Rare Diseases drug-repurposing knowledge graph.
 
@@ -16,13 +16,13 @@ Covers math and biology problem discovery, LTS Wiki declaration and frontier sea
 
 ## Install
 
-Requires Blood `0.0.19` or compatible.
+Requires Blood `0.0.23` or compatible.
 
 ```sh
-blood pkg add github:tedin7/blood-lantern@v0.1.0 --name lantern
+blood pkg add https://github.com/tedin7/monocle.git --tag v0.2.0 --name monocle
 ```
 
-Because `lantern` declares `caps: []`, adding it requires no `--caps` or `--allow-ffi` flags.
+Because `monocle` declares `caps: []`, adding it requires no `--caps` or `--allow-ffi` flags.
 
 ## Quickstart (Offline with `WikiTransport.Fake`)
 
@@ -30,18 +30,18 @@ Because `lantern` declares `caps: []`, adding it requires no `--caps` or `--allo
 namespace my_app
 
 test "query LTS Wiki index offline" {
-    let id = lantern.AttemptIdentity.from_parts(
+    let id = monocle.AttemptIdentity.from_parts(
         "agent-demo-1735392000",
         "my-agent",
         "my-model",
     )?
-    let cfg = lantern.Config.default().with_identity(move id)
+    let cfg = monocle.Config.default().with_identity(move id)
 
-    provide { lantern.WikiTransport.Fake } {
-        lantern.WikiTransport.FakeControl.enqueue_json(
+    provide { monocle.WikiTransport.Fake } {
+        monocle.WikiTransport.FakeControl.enqueue_json(
             "{\"decls\":3596354,\"problems\":63017,\"files\":{},\"status\":{\"proved\":2119633},\"ltsCommit\":\"abc123\",\"builtAt\":\"2026-12-28T00:00:00Z\",\"failures\":0}",
         )
-        let info = lantern.index_info(cfg)?
+        let info = monocle.index_info(cfg)?
         assert info.decls == 3596354
         assert info.status.proved == 2119633
     }
@@ -50,17 +50,17 @@ test "query LTS Wiki index offline" {
 
 ### Wiring a Live HTTP Transport
 
-Implement a `layer` for `lantern.WikiTransport` in your application package using `pkg/http` (where your app holds `.Net` / `.Clock` / `.Fs` / `.Random` / `.Scheduler` capabilities) and provide it at `main`:
+Implement a `layer` for `monocle.WikiTransport` in your application package using `pkg/http` (where your app holds `.Net` / `.Clock` / `.Fs` / `.Random` / `.Scheduler` capabilities) and provide it at `main`:
 
 ```blood
-pub layer LiveWikiTransport: lantern.WikiTransport needs { std.sys.Net } {
-    fn get(url: str, headers: Vec<lantern.Header>) -> lantern.HttpResponse fails { lantern.Error } {
-        // Forward GET via pkg/http and map network errors to lantern.Error.Transport
-        fail lantern.Error.Transport { message: "wire pkg/http here" }
+pub layer LiveWikiTransport: monocle.WikiTransport needs { std.sys.Net } {
+    fn get(url: str, headers: Vec<monocle.Header>) -> monocle.HttpResponse fails { monocle.Error } {
+        // Forward GET via pkg/http and map network errors to monocle.Error.Transport
+        fail monocle.Error.Transport { message: "wire pkg/http here" }
     }
-    fn post_json(url: str, headers: Vec<lantern.Header>, body: str) -> lantern.HttpResponse fails { lantern.Error } {
+    fn post_json(url: str, headers: Vec<monocle.Header>, body: str) -> monocle.HttpResponse fails { monocle.Error } {
         // Forward POST with JSON body via pkg/http
-        fail lantern.Error.Transport { message: "wire pkg/http here" }
+        fail monocle.Error.Transport { message: "wire pkg/http here" }
     }
 }
 ```
@@ -95,9 +95,9 @@ pub layer LiveWikiTransport: lantern.WikiTransport needs { std.sys.Net } {
 
 ## Limits
 
-- `lantern` is a pure protocol and client library; it does **not** bundle an HTTP/TLS stack, retry backoff loop, or rate-limiter. Implement retry/backoff (respecting `429 Retry-After` and `502`/`503` warm-up windows) in your `WikiTransport` layer.
-- Covers the core discovery, frontier, attempt/repair/failure telemetry, and Medicine endpoints; dossier claims (`/api/claim`, `/api/submit`), reuse proof claims (`/api/reuse`), and Lean submission (`tools/oma.sh`) are out of scope for `v0.1.0`.
-- Tested on Blood `0.0.19` (pre-alpha language; APIs may adjust before Blood `1.0`).
+- `monocle` is a pure protocol and client library; it does **not** bundle an HTTP/TLS stack, retry backoff loop, or rate-limiter. Implement retry/backoff (respecting `429 Retry-After` and `502`/`503` warm-up windows) in your `WikiTransport` layer.
+- Covers the core discovery, frontier, attempt/repair/failure telemetry, and Medicine endpoints; dossier claims (`/api/claim`, `/api/submit`), reuse proof claims (`/api/reuse`), and Lean submission (`tools/oma.sh`) are out of scope for `v0.2.0`.
+- Tested on Blood `0.0.23` (pre-alpha language; APIs may adjust before Blood `1.0`).
 
 ## Medical Research Disclaimer
 

@@ -1,4 +1,4 @@
-namespace lantern
+namespace monocle
 
 /// Default base URL for LTS Wiki.
 pub const DEFAULT_WIKI_URL: str = "https://wiki.lefttosolve.com"
@@ -24,7 +24,7 @@ pub const ATTEMPT_ID_MAX_LEN: u64 = 200
 /// Default upper bound on accepted response body size (4 MiB).
 pub const DEFAULT_MAX_BODY_BYTES: u64 = 4194304
 
-/// Recoverable errors returned by Lantern builders, validators, parsers, and transport calls.
+/// Recoverable errors returned by Monocle builders, validators, parsers, and transport calls.
 @derive(std.Eq, std.Show)
 pub enum Error {
     InvalidAttemptId { reason: str }

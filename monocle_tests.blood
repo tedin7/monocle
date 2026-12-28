@@ -1,4 +1,4 @@
-namespace lantern
+namespace monocle
 
 test "enum conversions and domain invariants" {
     assert DeclStatus.from_str("proved") == .Proved

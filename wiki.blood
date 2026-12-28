@@ -1,4 +1,4 @@
-namespace lantern
+namespace monocle
 
 /// Per-source file counts reported by `/api/info`.
 @derive(Copy, std.Eq, std.Show)

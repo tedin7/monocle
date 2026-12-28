@@ -1,5 +1,5 @@
 Package {
-    name: "lantern"
-    version: "0.1.0"
+    name: "monocle"
+    version: "0.2.0"
     caps: []
 }

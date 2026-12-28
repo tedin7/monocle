@@ -1,4 +1,4 @@
-namespace lantern
+namespace monocle
 
 /// HTTP method recorded by the fake transport layer.
 @derive(Copy, std.Eq, std.Show)
@@ -24,7 +24,7 @@ pub enum FakeReply {
 }
 
 /// Injectable HTTP transport service so consumers can wire `pkg/http` in production
-/// or `WikiTransport.Fake` in offline tests, while keeping `lantern` pure (`caps: []`).
+/// or `WikiTransport.Fake` in offline tests, while keeping `monocle` pure (`caps: []`).
 pub shareable service WikiTransport {
     /// Performs an HTTP GET against `url` with `headers`.
     fn get(url: str, headers: Vec<Header>) -> HttpResponse fails { Error };
