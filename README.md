@@ -1,5 +1,7 @@
 # monocle
 
+[![BloodPkg](https://bloodpkg.org/badge/tedin7/monocle.svg)](https://bloodpkg.org/pkg/tedin7/monocle/)
+
 Peer closely at open science in pure Blood: client and protocol library for [Left to Solve](https://lefttosolve.com) and [LTS Wiki](https://wiki.lefttosolve.com).
 
 Covers math and biology problem discovery, LTS Wiki declaration and frontier search, attempt/repair/failure telemetry, and the Medicine / Rare Diseases drug-repurposing knowledge graph.
