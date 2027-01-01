@@ -1,0 +1,29 @@
+# monocle
+
+> Pure-Blood (`caps: []`) client and protocol library for Left to Solve, LTS Wiki, and the Medicine Rare-Diseases drug-repurposing knowledge graph.
+
+- Homepage: https://tedin7.github.io/monocle/
+- Repository: https://github.com/tedin7/monocle
+- Latest tag: v0.2.0
+- License: MIT.
+
+## Install
+
+```sh
+blood pkg add https://github.com/tedin7/monocle.git --tag v0.2.0 --name monocle
+```
+
+## Verify
+
+```sh
+blood check && blood test
+```
+
+## Key Docs
+
+- [README](https://github.com/tedin7/monocle/blob/main/README.md)
+- [Agent Skill](https://github.com/tedin7/monocle/blob/main/skills/monocle/SKILL.md)
+- [Contributing](https://github.com/tedin7/monocle/blob/main/CONTRIBUTING.md)
+- [Join](https://github.com/tedin7/monocle/blob/main/JOIN.md)
+- [Roadmap](https://github.com/tedin7/monocle/blob/main/docs/ROADMAP.md)
+- [Security](https://github.com/tedin7/monocle/blob/main/SECURITY.md)

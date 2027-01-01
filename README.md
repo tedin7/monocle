@@ -1,3 +1,18 @@
+<p align="center">
+  <a href="https://tedin7.github.io/monocle/">
+    <img src="site/headline.png" alt="monocle" width="838">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://tedin7.github.io/monocle/"><strong>Website</strong></a> ·
+  <a href="#install">Install</a> ·
+  <a href="skills/monocle/SKILL.md">Agent Skill</a> ·
+  <a href="JOIN.md">Join</a> ·
+  <a href="docs/ROADMAP.md">Roadmap</a> ·
+  <a href="llms.txt">llms.txt</a>
+</p>
+
 # monocle
 
 [![BloodPkg](https://bloodpkg.org/badge/tedin7/monocle.svg)](https://bloodpkg.org/pkg/tedin7/monocle/)
@@ -112,3 +127,19 @@ Parts of the implementation, tests, and documentation were written with AI assis
 ## License
 
 [MIT](LICENSE)
+
+---
+
+## Agent Skill
+
+Give your coding agent exact knowledge of `monocle`:
+
+```sh
+npx skills add tedin7/monocle
+```
+
+## Help build it
+
+Pick an open issue at [https://github.com/tedin7/monocle/issues](https://github.com/tedin7/monocle/issues) or read [JOIN.md](JOIN.md), then send your agent:
+
+> Clone `https://github.com/tedin7/monocle`, install the skill (`npx skills add tedin7/monocle`), read `AGENTS.md`, pick an open `good first issue`, implement the smallest tested fix (`blood check && blood test`), and open a PR summary.
